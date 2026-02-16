@@ -1,0 +1,618 @@
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Калькулятор себестоимости МКД (SPV + взаимозависимый ГП) — PRO</title>
+
+  <!--
+    PDF EXPORT (без внешних CDN, чтобы не зависеть от ссылок):
+    1) Скачайте и положите в репозиторий:
+       - html2canvas.min.js
+       - jspdf.umd.min.js
+    2) Положите их в папку: ./vendor/
+    3) Не меняйте пути в <script src="..."> ниже.
+  -->
+  <script defer src="./vendor/html2canvas.min.js"></script>
+  <script defer src="./vendor/jspdf.umd.min.js"></script>
+
+  <style>
+    :root{
+      --bg:#0b1020;
+      --card:#121a33;
+      --line:#243055;
+      --text:#e9eeff;
+      --muted:#9aa7c7;
+      --ok:#22c55e;
+      --warn:#fbbf24;
+      --bad:#ef4444;
+      --accent:#60a5fa;
+      --mono:ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+      --sans:system-ui,-apple-system,Segoe UI,Roboto,Arial;
+    }
+    *{box-sizing:border-box}
+    body{margin:0;background:linear-gradient(120deg,#070a14,#0b1020 45%,#070a14);color:var(--text);font-family:var(--sans);}
+    .wrap{max-width:1300px;margin:28px auto;padding:0 18px;}
+    h1{font-size:20px;margin:0 0 12px;}
+    .sub{margin:0 0 18px;color:var(--muted);font-size:13px;line-height:1.45;}
+
+    .grid{display:grid;grid-template-columns: 1.1fr 0.9fr;gap:14px;}
+    @media (max-width: 980px){ .grid{grid-template-columns:1fr;} }
+
+    .card{
+      background:rgba(18,26,51,.86);
+      border:1px solid rgba(96,165,250,.16);
+      border-radius:14px;
+      padding:16px 16px 12px;
+      box-shadow:0 10px 26px rgba(0,0,0,.25);
+    }
+    .card h2{font-size:14px;margin:0 0 10px;color:#cfe0ff;letter-spacing:.2px;}
+    .row{display:grid;grid-template-columns:1.4fr 1fr;gap:10px;margin-bottom:8px;align-items:center;}
+    label{font-size:12px;color:var(--muted);}
+    input{
+      width:100%;
+      padding:10px 10px;
+      border-radius:10px;
+      border:1px solid rgba(154,167,199,.25);
+      background:#0b1229;
+      color:var(--text);
+      outline:none;
+      font-variant-numeric:tabular-nums;
+    }
+    input:focus{border-color:rgba(96,165,250,.6);box-shadow:0 0 0 3px rgba(96,165,250,.14);}
+
+    .small{font-size:11px;color:var(--muted);margin-top:6px;line-height:1.35;}
+    .hr{height:1px;background:linear-gradient(90deg,transparent,var(--line),transparent);margin:10px 0 12px;}
+
+    table{width:100%;border-collapse:collapse;font-size:12px;}
+    th, td{padding:9px 8px;border-bottom:1px solid rgba(36,48,85,.7);vertical-align:middle;}
+    th{color:#cfe0ff;text-align:left;font-weight:600;}
+    td.num{text-align:right;font-family:var(--mono);font-variant-numeric:tabular-nums;}
+
+    .kpi{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:12px;}
+    @media (max-width: 720px){ .kpi{grid-template-columns:1fr 1fr;} }
+    @media (max-width: 520px){ .kpi{grid-template-columns:1fr;} }
+    .k{
+      background:rgba(11,18,41,.7);
+      border:1px solid rgba(154,167,199,.14);
+      border-radius:12px;
+      padding:10px;
+    }
+    .k .t{font-size:11px;color:var(--muted);}
+    .k .v{margin-top:6px;font-family:var(--mono);font-size:15px;font-variant-numeric:tabular-nums;}
+
+    .btns{display:flex;gap:10px;flex-wrap:wrap;margin-top:10px;}
+    button{
+      cursor:pointer;
+      border:1px solid rgba(96,165,250,.35);
+      background:rgba(96,165,250,.15);
+      color:var(--text);
+      padding:10px 12px;
+      border-radius:12px;
+      font-size:12px;
+    }
+    button:hover{background:rgba(96,165,250,.22);}
+    button.secondary{
+      border-color:rgba(154,167,199,.25);
+      background:rgba(154,167,199,.10);
+    }
+
+    /* ₽ suffix inside input */
+    .input-wrap{position:relative;}
+    .input-wrap input{padding-right:34px;}
+    .input-wrap::after{
+      content:"₽";
+      position:absolute;
+      right:12px;
+      top:50%;
+      transform:translateY(-50%);
+      color:var(--muted);
+      font-size:12px;
+      pointer-events:none;
+    }
+
+    .flags{margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;}
+    .pill{
+      display:inline-flex;gap:6px;align-items:center;
+      font-size:11px;padding:6px 10px;border-radius:999px;
+      border:1px solid rgba(154,167,199,.25);color:var(--muted);
+      background:rgba(11,18,41,.35);
+    }
+    .dot{width:8px;height:8px;border-radius:50%;}
+    .dot.ok{background:var(--ok);}
+    .dot.warn{background:var(--warn);}
+    .dot.bad{background:var(--bad);}
+
+    /* Dynamic margin coloring */
+    .margin-good{color:var(--ok);}
+    .margin-mid{color:var(--warn);}
+    .margin-bad{color:var(--bad);}
+
+    /* Sensitivity table */
+    .sens-wrap{margin-top:12px;}
+    .sens-table{width:100%;border-collapse:collapse;font-size:12px;}
+    .sens-table th, .sens-table td{border-bottom:1px solid rgba(36,48,85,.7);padding:7px 6px;}
+    .sens-table th{color:#cfe0ff;text-align:center;font-weight:600;}
+    .sens-table td{text-align:center;font-family:var(--mono);font-variant-numeric:tabular-nums;}
+
+    /* Report header (for PDF / CC) */
+    .report-header{
+      display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;
+      align-items:flex-end;margin:0 0 14px;
+    }
+    .report-title{font-size:18px;margin:0;}
+    .report-meta{color:var(--muted);font-size:12px;line-height:1.35;}
+    .badge{
+      display:inline-block; padding:3px 8px; border-radius:999px; font-size:11px;
+      border:1px solid rgba(154,167,199,.25); color:var(--muted);
+      background:rgba(11,18,41,.3);
+    }
+
+    /* Export mode: make PDF more “credit-committee friendly” (light theme) */
+    body.export-mode{
+      background:#ffffff !important;
+      color:#0b1020 !important;
+    }
+    body.export-mode .card{
+      background:#ffffff !important;
+      border:1px solid #d4dbe8 !important;
+      box-shadow:none !important;
+    }
+    body.export-mode .card h2,
+    body.export-mode th{color:#0b1020 !important;}
+    body.export-mode .sub,
+    body.export-mode label,
+    body.export-mode .small,
+    body.export-mode .report-meta,
+    body.export-mode .badge,
+    body.export-mode .pill{color:#334155 !important;}
+    body.export-mode input{
+      background:#ffffff !important;
+      color:#0b1020 !important;
+      border:1px solid #d4dbe8 !important;
+      box-shadow:none !important;
+    }
+    body.export-mode .input-wrap::after{color:#64748b !important;}
+    body.export-mode td, body.export-mode th{border-bottom:1px solid #e6ebf5 !important;}
+    body.export-mode .k{background:#f8fafc !important;border:1px solid #e6ebf5 !important;}
+    body.export-mode button{display:none !important;} /* hide buttons in PDF */
+  </style>
+</head>
+
+<body>
+  <div class="wrap" id="reportRoot">
+    <div class="report-header">
+      <div>
+        <h1 class="report-title">Калькулятор себестоимости МКД (SPV + взаимозависимый ГП)</h1>
+        <div class="sub">
+          Управленческий калькулятор: СМР → CAPEX → прибыль/маржа + стресс-модель и чувствительность (5×5).
+        </div>
+      </div>
+      <div class="report-meta">
+        <div><span class="badge">Отчет для кредитного комитета</span></div>
+        <div>Дата/время формирования: <span id="generatedAt">—</span></div>
+      </div>
+    </div>
+
+    <div class="grid">
+      <!-- LEFT: inputs -->
+      <div class="card">
+        <h2>1) Исходные данные</h2>
+        <div class="row">
+          <label for="gba">GBA (м²)</label>
+          <input id="gba" type="text" value="20000" inputmode="numeric" />
+        </div>
+        <div class="row">
+          <label for="nsa">NSA (м²)</label>
+          <input id="nsa" type="text" value="14000" inputmode="numeric" />
+        </div>
+        <div class="row">
+          <label for="price">Цена продажи (₽/м² NSA)</label>
+          <div class="input-wrap">
+            <input id="price" type="text" value="140000" inputmode="numeric" />
+          </div>
+        </div>
+
+        <div class="hr"></div>
+        <h2>2) СМР (руб/м² GBA)</h2>
+
+        <div class="row"><label for="c1">Конструктив</label><div class="input-wrap"><input id="c1" type="text" value="22000" inputmode="numeric" /></div></div>
+        <div class="row"><label for="c2">Фасад</label><div class="input-wrap"><input id="c2" type="text" value="7000" inputmode="numeric" /></div></div>
+        <div class="row"><label for="c3">Инженерия</label><div class="input-wrap"><input id="c3" type="text" value="12000" inputmode="numeric" /></div></div>
+        <div class="row"><label for="c4">Отделка</label><div class="input-wrap"><input id="c4" type="text" value="8000" inputmode="numeric" /></div></div>
+        <div class="row"><label for="c5">Благоустройство</label><div class="input-wrap"><input id="c5" type="text" value="3500" inputmode="numeric" /></div></div>
+        <div class="row"><label for="c6">Прочие</label><div class="input-wrap"><input id="c6" type="text" value="2500" inputmode="numeric" /></div></div>
+        <div class="row"><label for="lift">Лифты (фикс)</label><div class="input-wrap"><input id="lift" type="text" value="50000000" inputmode="numeric" /></div></div>
+
+        <div class="hr"></div>
+        <h2>3) Накладные / прибыль ГП / резерв</h2>
+        <div class="row"><label for="overhead">Накладные, % от прямых</label><input id="overhead" type="text" value="10" inputmode="decimal" /></div>
+        <div class="row"><label for="gp">Прибыль ГП, % от (прямые+накладные)</label><input id="gp" type="text" value="5" inputmode="decimal" /></div>
+        <div class="row"><label for="reserve">Резерв/риски, % от СМР</label><input id="reserve" type="text" value="2" inputmode="decimal" /></div>
+
+        <div class="hr"></div>
+        <h2>4) Прочие CAPEX (не СМР)</h2>
+        <div class="row"><label for="land">Земля</label><div class="input-wrap"><input id="land" type="text" value="200000000" inputmode="numeric" /></div></div>
+        <div class="row"><label for="tu">ТУ / сети</label><div class="input-wrap"><input id="tu" type="text" value="120000000" inputmode="numeric" /></div></div>
+        <div class="row"><label for="design">Проектирование</label><div class="input-wrap"><input id="design" type="text" value="35000000" inputmode="numeric" /></div></div>
+        <div class="row"><label for="interest">Проценты до ввода</label><div class="input-wrap"><input id="interest" type="text" value="150000000" inputmode="numeric" /></div></div>
+        <div class="row"><label for="bank">Банковские комиссии</label><div class="input-wrap"><input id="bank" type="text" value="20000000" inputmode="numeric" /></div></div>
+
+        <div class="hr"></div>
+        <h2>5) Коммерческие расходы</h2>
+        <div class="row"><label for="commercial">Коммерческие расходы, % от выручки</label><input id="commercial" type="text" value="3" inputmode="decimal" /></div>
+        <div class="small">Маркетинг/продажи/агенты/субсидии — как % от выручки. В стрессе пересчитывается автоматически.</div>
+
+        <div class="hr"></div>
+        <h2>6) Стресс-модель (параметры изменяемые)</h2>
+        <div class="row"><label for="stress_price">Изменение цены, % (например −10)</label><input id="stress_price" type="text" value="-10" inputmode="decimal" /></div>
+        <div class="row"><label for="stress_smr">Изменение СМР, % (например +15)</label><input id="stress_smr" type="text" value="15" inputmode="decimal" /></div>
+
+        <div class="btns">
+          <button id="btnPdf">Экспорт в PDF (A4) — кредитный комитет</button>
+          <button class="secondary" id="btnDemo">Демо-набор</button>
+          <button class="secondary" id="btnReset">Сброс (перезагрузка)</button>
+        </div>
+      </div>
+
+      <!-- RIGHT: results -->
+      <div class="card">
+        <h2>Результаты</h2>
+
+        <table>
+          <thead>
+            <tr>
+              <th>Показатель</th>
+              <th class="num">База</th>
+              <th class="num">Стресс</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td>Выручка</td><td class="num" id="rev">—</td><td class="num" id="rev_s">—</td></tr>
+            <tr><td>Итого СМР</td><td class="num" id="smr">—</td><td class="num" id="smr_s">—</td></tr>
+            <tr><td>Итого CAPEX</td><td class="num" id="capex">—</td><td class="num" id="capex_s">—</td></tr>
+            <tr><td>Коммерческие расходы</td><td class="num" id="comm">—</td><td class="num" id="comm_s">—</td></tr>
+            <tr>
+              <td><b>Профит девелопера</b></td>
+              <td class="num" id="profit"><b>—</b></td>
+              <td class="num" id="profit_s"><b>—</b></td>
+            </tr>
+            <tr><td>Консолид. прибыль группы</td><td class="num" id="group">—</td><td class="num" id="group_s">—</td></tr>
+          </tbody>
+        </table>
+
+        <div class="kpi">
+          <div class="k"><div class="t">СМР ₽/м² GBA</div><div class="v" id="smr_m2">—</div></div>
+          <div class="k"><div class="t">CAPEX ₽/м² NSA</div><div class="v" id="capex_m2">—</div></div>
+          <div class="k"><div class="t">Маржа девелопера</div><div class="v" id="margin_pct">—</div></div>
+          <div class="k"><div class="t">Запас к цене (₽/м² NSA)</div><div class="v" id="buffer">—</div></div>
+        </div>
+
+        <div class="flags" id="flags"></div>
+
+        <div class="hr"></div>
+        <h2>Чувствительность 5×5 (маржа девелопера, %)</h2>
+        <div class="small">Строки: изменение цены (NSA). Столбцы: изменение СМР. Цвет — уровень устойчивости маржи.</div>
+        <div class="sens-wrap" id="sensitivity">—</div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // ---------- formatting / parsing ----------
+    function parseNumber(v){
+      // allow spaces, currency sign; keep minus and dot/comma
+      const s = String(v ?? "")
+        .replace(/[₽\u00A0\s]/g, "")
+        .replace(",", ".");
+      const x = Number(s);
+      return Number.isFinite(x) ? x : 0;
+    }
+
+    function fmtInt(x){
+      return Math.round(x).toLocaleString("ru-RU");
+    }
+    function rub(x){ return fmtInt(x) + " ₽"; }
+    function rubm2(x){ return fmtInt(x) + " ₽/м²"; }
+    function percent(x){
+      // x in [0..1]
+      return (x*100).toLocaleString("ru-RU",{minimumFractionDigits:1, maximumFractionDigits:1}) + " %";
+    }
+    const $ = (id) => document.getElementById(id);
+    function get(id){ return parseNumber($(id).value); }
+
+    function setGeneratedAt(){
+      const d = new Date();
+      const pad = (n)=>String(n).padStart(2,"0");
+      const s = `${pad(d.getDate())}.${pad(d.getMonth()+1)}.${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+      $("generatedAt").textContent = s;
+    }
+
+    // ---------- calculation ----------
+    function scenario(priceMul, smrMul){
+      const gba = get("gba");
+      const nsa = get("nsa");
+      const price = get("price") * priceMul;
+
+      const directPerM2 = get("c1")+get("c2")+get("c3")+get("c4")+get("c5")+get("c6");
+      const direct = (gba * directPerM2 + get("lift")) * smrMul;
+
+      const overhead = direct * (get("overhead")/100);
+      const gpProfit = (direct + overhead) * (get("gp")/100);
+      const reserve = (direct + overhead + gpProfit) * (get("reserve")/100);
+
+      const smr = direct + overhead + gpProfit + reserve;
+
+      const otherCapex = get("land")+get("tu")+get("design")+get("interest")+get("bank");
+      const capex = smr + otherCapex;
+
+      const revenue = nsa * price;
+      const commercial = revenue * (get("commercial")/100);
+
+      const profit = revenue - capex - commercial;
+      const margin = revenue !== 0 ? (profit / revenue) : 0;
+
+      const groupProfit = revenue - (direct + overhead + otherCapex + commercial);
+
+      return { gba, nsa, price, revenue, direct, overhead, gpProfit, reserve, smr, otherCapex, capex, commercial, profit, margin, groupProfit };
+    }
+
+    function marginClass(m){
+      if (m >= 0.18) return "margin-good";
+      if (m >= 0.10) return "margin-mid";
+      return "margin-bad";
+    }
+
+    function pill(type, text){
+      const div = document.createElement("div");
+      div.className = "pill";
+      const dot = document.createElement("span");
+      dot.className = "dot " + type;
+      const t = document.createElement("span");
+      t.textContent = text;
+      div.appendChild(dot);
+      div.appendChild(t);
+      return div;
+    }
+
+    function renderFlags(base, stress){
+      const el = $("flags");
+      el.innerHTML = "";
+
+      // profitability flags
+      el.appendChild(pill(base.profit >= 0 ? "ok":"bad", base.profit >= 0 ? "База: проект прибыльный (SPV)" : "База: проект убыточный (SPV)"));
+      el.appendChild(pill(stress.profit >= 0 ? "ok":"bad", stress.profit >= 0 ? "Стресс: проект прибыльный (SPV)" : "Стресс: проект убыточный (SPV)"));
+
+      // margin flags
+      const m = base.margin;
+      if (m >= 0.18) el.appendChild(pill("ok", `Маржа базы ${percent(m)} — высокий запас`));
+      else if (m >= 0.10) el.appendChild(pill("warn", `Маржа базы ${percent(m)} — средний запас`));
+      else el.appendChild(pill("bad", `Маржа базы ${percent(m)} — низкий запас (риск)`));
+
+      // sanity checks
+      if (base.gba <= 0 || base.nsa <= 0) el.appendChild(pill("bad", "Проверьте площади: GBA и NSA должны быть > 0"));
+      if (base.nsa > base.gba) el.appendChild(pill("warn", "NSA > GBA — обычно некорректно. Проверьте ввод."));
+
+      // overhead / GP profit heuristics
+      const oh = get("overhead");
+      if (oh > 15) el.appendChild(pill("bad", `Накладные ${oh.toLocaleString("ru-RU")} % — высокие (вопросы банка)`));
+      else if (oh > 12) el.appendChild(pill("warn", `Накладные ${oh.toLocaleString("ru-RU")} % — повышены`));
+      else el.appendChild(pill("ok", `Накладные ${oh.toLocaleString("ru-RU")} % — в типовом диапазоне`));
+
+      const gp = get("gp");
+      if (gp > 10) el.appendChild(pill("bad", `Прибыль ГП ${gp.toLocaleString("ru-RU")} % — высоко для взаимозависимых`));
+      else if (gp > 7) el.appendChild(pill("warn", `Прибыль ГП ${gp.toLocaleString("ru-RU")} % — возможны вопросы`));
+      else el.appendChild(pill("ok", `Прибыль ГП ${gp.toLocaleString("ru-RU")} % — обычно приемлемо`));
+    }
+
+    // ---------- sensitivity 5x5 ----------
+    function renderSensitivity(){
+      const smrRange = [-0.10,-0.05,0,0.05,0.10];
+      const priceRange = [-0.10,-0.05,0,0.05,0.10];
+
+      let html = `<table class="sens-table"><thead><tr><th>Цена \\ СМР</th>`;
+      for (const s of smrRange) html += `<th>${(s*100).toLocaleString("ru-RU")}%</th>`;
+      html += `</tr></thead><tbody>`;
+
+      for (const p of priceRange){
+        html += `<tr><th>${(p*100).toLocaleString("ru-RU")}%</th>`;
+        for (const s of smrRange){
+          const sc = scenario(1+p, 1+s);
+          const cls = marginClass(sc.margin);
+          html += `<td class="${cls}">${percent(sc.margin)}</td>`;
+        }
+        html += `</tr>`;
+      }
+      html += `</tbody></table>`;
+      $("sensitivity").innerHTML = html;
+    }
+
+    // ---------- main render ----------
+    function calcAndRender(){
+      setGeneratedAt();
+
+      const base = scenario(1,1);
+      const stress = scenario(1 + get("stress_price")/100, 1 + get("stress_smr")/100);
+
+      $("rev").textContent = rub(base.revenue);
+      $("smr").textContent = rub(base.smr);
+      $("capex").textContent = rub(base.capex);
+      $("comm").textContent = rub(base.commercial);
+      $("profit").textContent = rub(base.profit);
+      $("group").textContent = rub(base.groupProfit);
+
+      $("rev_s").textContent = rub(stress.revenue);
+      $("smr_s").textContent = rub(stress.smr);
+      $("capex_s").textContent = rub(stress.capex);
+      $("comm_s").textContent = rub(stress.commercial);
+      $("profit_s").textContent = rub(stress.profit);
+      $("group_s").textContent = rub(stress.groupProfit);
+
+      // dynamic color
+      $("profit").className = "num " + marginClass(base.margin);
+      $("profit_s").className = "num " + marginClass(stress.margin);
+
+      $("smr_m2").textContent = base.gba ? rubm2(base.smr / base.gba) : "—";
+      $("capex_m2").textContent = base.nsa ? rubm2(base.capex / base.nsa) : "—";
+      $("margin_pct").textContent = percent(base.margin);
+      $("margin_pct").className = "v " + marginClass(base.margin);
+      $("buffer").textContent = (base.nsa ? rubm2(base.price - (base.capex / base.nsa)) : "—");
+
+      renderFlags(base, stress);
+      renderSensitivity();
+    }
+
+    // ---------- input masking (format with thousands, keep calculations safe) ----------
+    function attachInputMask(id, {formatOnBlur=true} = {}){
+      const el = $(id);
+
+      el.addEventListener("focus", () => {
+        // remove formatting for editing
+        el.value = String(parseNumber(el.value));
+      });
+
+      el.addEventListener("blur", () => {
+        if (!formatOnBlur) return;
+        const v = parseNumber(el.value);
+        // keep decimals for % inputs if user used decimals
+        const isPercentField = ["overhead","gp","reserve","commercial","stress_price","stress_smr"].includes(id);
+        if (isPercentField){
+          // show as plain number (no ₽), allow decimals
+          el.value = v.toLocaleString("ru-RU",{maximumFractionDigits:2});
+        } else {
+          el.value = fmtInt(v);
+        }
+        calcAndRender();
+      });
+
+      el.addEventListener("input", () => {
+        // live recalculation (do not reformat while typing)
+        calcAndRender();
+      });
+
+      // initial formatting
+      const init = parseNumber(el.value);
+      const isPercentField = ["overhead","gp","reserve","commercial","stress_price","stress_smr"].includes(id);
+      el.value = isPercentField
+        ? init.toLocaleString("ru-RU",{maximumFractionDigits:2})
+        : fmtInt(init);
+    }
+
+    function init(){
+      // mask all inputs
+      const ids = [
+        "gba","nsa","price",
+        "c1","c2","c3","c4","c5","c6","lift",
+        "overhead","gp","reserve",
+        "land","tu","design","interest","bank",
+        "commercial","stress_price","stress_smr"
+      ];
+      ids.forEach(id => attachInputMask(id));
+
+      // buttons
+      $("btnDemo").addEventListener("click", () => {
+        // demo values (still editable)
+        $("gba").value = "24 000";
+        $("nsa").value = "16 800";
+        $("price").value = "145 000";
+
+        $("c1").value = "22 500";
+        $("c2").value = "7 000";
+        $("c3").value = "12 500";
+        $("c4").value = "8 500";
+        $("c5").value = "3 800";
+        $("c6").value = "2 600";
+        $("lift").value = "52 000 000";
+
+        $("overhead").value = "10";
+        $("gp").value = "5";
+        $("reserve").value = "2";
+
+        $("land").value = "220 000 000";
+        $("tu").value = "140 000 000";
+        $("design").value = "40 000 000";
+        $("interest").value = "170 000 000";
+        $("bank").value = "25 000 000";
+
+        $("commercial").value = "3";
+        $("stress_price").value = "-10";
+        $("stress_smr").value = "15";
+
+        // re-apply formatting (blur simulation)
+        init(); // simple re-init is ok for a single-file tool
+      });
+
+      $("btnReset").addEventListener("click", () => window.location.reload());
+
+      $("btnPdf").addEventListener("click", exportPdf);
+
+      calcAndRender();
+    }
+
+    // ---------- PDF export ----------
+    async function exportPdf(){
+      // Guard: required libs
+      if (typeof html2canvas === "undefined" || typeof window.jspdf === "undefined"){
+        alert("Не найдены библиотеки html2canvas/jspdf. Проверьте ./vendor/html2canvas.min.js и ./vendor/jspdf.umd.min.js");
+        return;
+      }
+
+      // Switch to export mode (light theme, hide buttons)
+      document.body.classList.add("export-mode");
+
+      // give browser time to apply styles
+      await new Promise(r => setTimeout(r, 120));
+
+      const root = document.getElementById("reportRoot");
+
+      const canvas = await html2canvas(root, {
+        scale: 2,
+        useCORS: true,
+        backgroundColor: "#ffffff"
+      });
+
+      const imgData = canvas.toDataURL("image/png");
+
+      const { jsPDF } = window.jspdf;
+      const pdf = new jsPDF({ orientation: "p", unit: "mm", format: "a4" });
+
+      const pageWidth = pdf.internal.pageSize.getWidth();
+      const pageHeight = pdf.internal.pageSize.getHeight();
+
+      // Calculate image dimensions to fit width
+      const imgWidth = pageWidth;
+      const imgHeight = (canvas.height * imgWidth) / canvas.width;
+
+      // Pagination: draw image in slices
+      let y = 0;
+      let remaining = imgHeight;
+
+      // If content fits 1 page
+      if (imgHeight <= pageHeight){
+        pdf.addImage(imgData, "PNG", 0, 0, imgWidth, imgHeight);
+      } else {
+        // Multi-page:
+        // We "move" the image upward by y each page.
+        while (remaining > 0){
+          pdf.addImage(imgData, "PNG", 0, -y, imgWidth, imgHeight);
+          remaining -= pageHeight;
+          y += pageHeight;
+          if (remaining > 0) pdf.addPage();
+        }
+      }
+
+      // File name
+      const now = new Date();
+      const pad = (n)=>String(n).padStart(2,"0");
+      const fname = `MKD_Cost_Calc_CC_${now.getFullYear()}-${pad(now.getMonth()+1)}-${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}.pdf`;
+
+      pdf.save(fname);
+
+      // Restore UI
+      document.body.classList.remove("export-mode");
+    }
+
+    // start after scripts loaded
+    window.addEventListener("DOMContentLoaded", init);
+  </script>
+</body>
+</html>
